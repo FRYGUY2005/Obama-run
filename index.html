@@ -1,620 +1,171 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>OBAMA RUN 3D | Legacy Edition</title>
-
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Waffle Dash</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box}
-body{margin:0;overflow:hidden;background:#77c7ed;font-family:Arial;color:white}
-canvas{display:block}
-#hud{
- position:absolute;top:15px;left:0;width:100%;
- display:flex;justify-content:space-around;
- font-size:17px;font-weight:bold;
- text-shadow:2px 2px 4px #000;pointer-events:none;
-}
-#menu{
- position:absolute;inset:0;background:#091629c9;
- display:flex;align-items:center;justify-content:center;
- text-align:center;padding:15px;
-}
-.panel{
- width:min(440px,95vw);padding:25px;
- background:#182b43;border:3px solid #e7bd58;
- border-radius:18px;box-shadow:0 10px 40px #0008;
-}
-h1{font-size:36px;color:#ffdc78;margin:10px}
-button{
- border:0;border-radius:10px;background:#e8bb50;
- color:#172338;font-size:18px;font-weight:bold;
- padding:14px 25px;cursor:pointer;
-}
-button:active{transform:scale(.95)}
-#controls{
- position:absolute;bottom:18px;left:0;width:100%;
- display:flex;justify-content:space-around;
- pointer-events:none;
-}
-#controls button{
- pointer-events:auto;width:65px;height:60px;
- padding:0;font-size:25px;opacity:.85;
-}
-#help{
- position:absolute;bottom:90px;width:100%;
- text-align:center;font-size:12px;
- text-shadow:2px 2px #000;pointer-events:none;
-}
-.hidden{display:none!important}
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+html,body{height:100%;background:#241536;overflow:hidden;touch-action:none;font-family:Fredoka,system-ui,sans-serif;color:#fff}
+#game{position:relative;width:min(100vw,62dvh);height:100dvh;margin:auto;overflow:hidden}
+canvas{width:100%;height:100%;display:block}
+#hud{position:absolute;top:calc(env(safe-area-inset-top) + 56px);width:100%;text-align:center;pointer-events:none;text-shadow:0 2px 3px #000a}
+#coins{display:inline-block;background:#000;border-radius:20px;padding:3px 20px}
+#best{color:#ffd21f;font-size:14px}#score{font-size:28px}
+button{font:700 20px Fredoka,system-ui,sans-serif;border:0;border-radius:14px;padding:12px 30px;cursor:pointer;background:#ffd21f;color:#3a2200;box-shadow:0 5px 0 #0005}
+button:focus-visible{outline:3px solid #fff}
+#pause{position:absolute;top:calc(env(safe-area-inset-top) + 12px);left:14px;padding:6px 13px;border-radius:50%;background:#222;color:#fff}
+.screen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0009;text-align:center}
+#start{display:flex;background:none;justify-content:flex-end;padding-bottom:22%;pointer-events:none;text-shadow:0 3px 4px #000a}
+#start h1{font-size:46px}
+.banner{background:#ff4747;padding:10px 40px;border-radius:8px;font-size:30px}
+.row{background:#fff3;border-radius:12px;padding:8px 20px;width:220px}
+#revive{background:#27e04b}
 </style>
 </head>
-
 <body>
-<div id="hud">
- <span>SCORE: <b id="score">0</b></span>
- <span>🪙 <b id="coins">0</b></span>
- <span>BEST: <b id="best">0</b></span>
+<div id="game">
+  <canvas id="c"></canvas>
+  <div id="hud"><div id="coins"></div><div id="best"></div><div id="score"></div></div>
+  <button id="pause" aria-label="Pause">II</button>
+  <div class="screen" id="start"><h1>Waffle Dash</h1><p>Tap or press Space to start<br>Drag to steer, swipe up to jump</p></div>
+  <div class="screen" id="paused"><div class="banner">Paused</div><button id="resume">Resume</button><button id="home">Home</button></div>
+  <div class="screen" id="over"><div class="banner">You got toasted</div><div class="row" id="rBest"></div><div class="row" id="rScore"></div><div class="row" id="rCoins"></div><button id="revive"></button><button id="again">Try again</button></div>
 </div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+const load=k=>{try{return +localStorage.getItem('waffle_'+k)||0}catch(e){return 0}};
+const save=()=>{try{localStorage.setItem('waffle_coins',coins);localStorage.setItem('waffle_best',best)}catch(e){}};
+let coins=load('coins'),best=load('best'),W=400,H=700,state,dist,px,target,jy,vy,items,nextZ,safe,runCoins,count,timer=0,clock=0,last=0,audio;
 
-<div id="menu">
- <div class="panel">
-  <h1>🇺🇸 OBAMA RUN 3D</h1>
-  <h3>THE LEGACY EDITION</h3>
-  <p>Run through Washington DC!</p>
-  <p>Dodge obstacles, jump over crates,<br>slide under barriers and collect coins.</p>
-  <button id="start">START GAME</button>
-  <p style="font-size:12px;line-height:1.8">
-   A / D or ← / → : Change lanes<br>
-   SPACE / ↑ : Jump<br>
-   S / ↓ : Slide
-  </p>
- </div>
-</div>
+function resize(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;H=W*r.height/r.width;g.setTransform(cv.width/W,0,0,cv.width/W,0,0)}
+addEventListener('resize',resize);
 
-<div id="help">MOVE: ← → &nbsp; JUMP: SPACE &nbsp; SLIDE: ↓</div>
-<div id="controls">
- <button id="left">◀</button>
- <button id="jump">⬆</button>
- <button id="slide">⬇</button>
- <button id="right">▶</button>
-</div>
+function beep(f,len=.08){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();const o=audio.createOscillator(),v=audio.createGain();o.frequency.value=f;o.type='triangle';v.gain.value=.12;v.gain.exponentialRampToValueAtTime(.001,audio.currentTime+len);o.connect(v).connect(audio.destination);o.start();o.stop(audio.currentTime+len)}catch(e){}}
 
-<script type="importmap">
-{
- "imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
- }
+function show(s){state=s;for(const id of ['start','paused','over'])$(id).style.display=id===s?'flex':'none';$('pause').style.display=s==='play'?'block':'none'}
+function reset(){dist=px=target=jy=vy=safe=runCoins=0;items=[];nextZ=18;clearInterval(timer);show('start')}
+function start(){if(state==='start'){show('play');beep(520,.15)}}
+function jump(){if(state==='play'&&jy===0){vy=430;beep(330,.12)}}
+function pause(){if(state==='play')show('paused')}
+
+function die(){
+  show('over');beep(110,.5);const s=Math.floor(dist*8);best=Math.max(best,s);save();
+  $('rBest').textContent='Best '+best;$('rScore').textContent='Score '+s;$('rCoins').textContent='Coins this run '+runCoins;
+  count=3;const b=$('revive'),label=()=>b.textContent='Revive for 20 coins ('+count+')';
+  b.style.display=coins>=20?'block':'none';label();clearInterval(timer);
+  timer=setInterval(()=>{if(--count<1){b.style.display='none';clearInterval(timer)}else label()},1000);
 }
-</script>
+$('revive').onclick=()=>{if(coins<20)return;coins-=20;save();clearInterval(timer);items=items.filter(o=>o.z-dist>14||o.type==='coin');safe=2;jy=vy=0;show('play')};
+$('again').onclick=()=>{reset();start()};
+$('home').onclick=reset;
+$('resume').onclick=()=>show('play');
+$('pause').onclick=pause;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 
-<script type="module">
-import * as THREE from "three";
-
-// ==========================
-// SETUP
-// ==========================
-
-const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x79c9ed);
-scene.fog=new THREE.Fog(0x79c9ed,35,115);
-
-const camera=new THREE.PerspectiveCamera(
- 65,innerWidth/innerHeight,.1,180
-);
-camera.position.set(0,5.5,12);
-
-const renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(innerWidth,innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.8));
-renderer.shadowMap.enabled=true;
-renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-renderer.outputColorSpace=THREE.SRGBColorSpace;
-document.body.appendChild(renderer.domElement);
-
-scene.add(new THREE.HemisphereLight(0xffffff,0x65754a,2));
-
-const sunlight=new THREE.DirectionalLight(0xffffff,2.5);
-sunlight.position.set(-8,15,8);
-sunlight.castShadow=true;
-sunlight.shadow.mapSize.set(1024,1024);
-scene.add(sunlight);
-
-const mat=c=>new THREE.MeshStandardMaterial({color:c});
-
-const materials={
- road:mat(0x353c47),
- grass:mat(0x428c50),
- white:mat(0xf6f0df),
- blue:mat(0x172e4d),
- skin:mat(0x98694c),
- black:mat(0x201e20),
- red:mat(0xb52e37),
- gold:mat(0xffc52e)
-};
-
-function box(parent,w,h,d,material,x,y,z){
- const m=new THREE.Mesh(
-  new THREE.BoxGeometry(w,h,d),material
- );
- m.position.set(x,y,z);
- m.castShadow=true;
- m.receiveShadow=true;
- parent.add(m);
- return m;
-}
-
-function sphere(parent,r,material,x,y,z){
- const m=new THREE.Mesh(
-  new THREE.SphereGeometry(r,20,16),material
- );
- m.position.set(x,y,z);
- m.castShadow=true;
- parent.add(m);
- return m;
-}
-
-// ==========================
-// WORLD
-// ==========================
-
-box(scene,50,.3,150,materials.grass,0,-.4,-50);
-box(scene,9,.12,150,materials.road,0,-.2,-50);
-
-const roadLines=[];
-for(let z=-130;z<20;z+=8){
- for(let x of [-1.5,1.5]){
-  roadLines.push(box(scene,.07,.02,3,materials.white,x,-.12,z));
- }
-}
-
-// Buildings
-const buildings=[];
-
-function createBuilding(x,z){
- const group=new THREE.Group();
- scene.add(group);
-
- const height=8+Math.random()*13;
- const color=[0xb7b7aa,0x9caebd,0xd0c4a9,0x858f9d]
- [Math.floor(Math.random()*4)];
-
- box(group,5,height,5,mat(color),0,height/2,0);
-
- for(let y=1.5;y<height-1;y+=2.5){
-  for(let side of [-1,1]){
-   box(group,.45,.8,.08,mat(0x45617c),
-    side*1.35,y,-2.54);
-  }
- }
- group.position.set(x,0,z);
- buildings.push(group);
-}
-
-for(let i=0;i<20;i++){
- createBuilding(-8,-i*12);
- createBuilding(8,-i*12);
-}
-
-// White House landmark
-const landmark=new THREE.Group();
-scene.add(landmark);
-landmark.position.set(0,0,-75);
-
-box(landmark,10,3.8,5,materials.white,0,1.9,0);
-
-const roof=new THREE.Mesh(
- new THREE.ConeGeometry(6,2,4),
- materials.white
-);
-roof.rotation.y=Math.PI/4;
-roof.position.y=4.7;
-landmark.add(roof);
-
-for(let x=-4;x<=4;x+=2){
- box(landmark,.3,2.7,.3,materials.white,x,1.35,-2.55);
-}
-
-box(landmark,1.5,.1,.1,materials.red,0,5.9,0);
-
-// ==========================
-// PLAYER CHARACTER
-// ==========================
-
-const player=new THREE.Group();
-scene.add(player);
-player.position.set(0,0,5);
-
-// Torso
-const torso=box(player,.85,1.2,.48,materials.blue,0,1.55,0);
-box(player,.32,.85,.08,materials.white,0,1.55,.27);
-box(player,.1,.65,.07,materials.red,0,1.52,.33);
-
-// Neck and head
-box(player,.27,.25,.27,materials.skin,0,2.25,0);
-const head=sphere(player,.4,materials.skin,0,2.7,0);
-head.scale.set(.92,1.12,.9);
-
-// Hair
-const hair=sphere(player,.38,materials.black,0,2.97,0);
-hair.scale.set(1,.35,.95);
-
-// Eyes
-for(const x of [-.15,.15]){
- sphere(player,.045,materials.black,x,2.76,.34);
-}
-
-// Ears
-sphere(player,.09,materials.skin,-.37,2.72,0);
-sphere(player,.09,materials.skin,.37,2.72,0);
-
-// Mouth
-const mouth=box(player,.13,.025,.025,materials.black,0,2.51,.355);
-
-// Arms with pivot groups
-const arms=[];
-for(const x of [-.58,.58]){
- const pivot=new THREE.Group();
- pivot.position.set(x,2.05,0);
- player.add(pivot);
- box(pivot,.23,.8,.25,materials.blue,0,-.4,0);
- sphere(pivot,.14,materials.skin,0,-.85,.02);
- arms.push(pivot);
-}
-
-// Legs
-const legs=[];
-for(const x of [-.23,.23]){
- const pivot=new THREE.Group();
- pivot.position.set(x,.85,0);
- player.add(pivot);
- box(pivot,.28,.8,.3,materials.blue,0,-.4,0);
- box(pivot,.34,.16,.5,materials.black,0,-.82,.1);
- legs.push(pivot);
-}
-
-// ==========================
-// GAME VARIABLES
-// ==========================
-
-let running=false;
-let score=0;
-let coins=0;
-let best=Number(localStorage.getItem("obama3dBest")||0);
-let speed=18;
-let lane=0;
-let targetX=0;
-let verticalSpeed=0;
-let grounded=true;
-let slideTime=0;
-let elapsed=0;
-let obstacleTimer=0;
-let coinTimer=0;
-
-let obstacles=[];
-let pickups=[];
-
-const lanePositions=[-2,0,2];
-
-document.getElementById("best").textContent=best;
-
-// ==========================
-// OBSTACLES
-// ==========================
-
-function spawnObstacle(){
- const laneIndex=Math.floor(Math.random()*3)-1;
- const type=Math.random()>.5?"crate":"barrier";
- const group=new THREE.Group();
-
- if(type==="crate"){
-  box(group,1.15,1.2,1.05,mat(0x93603c),0,.6,0);
-  box(group,.12,1.23,1.08,mat(0xc29a65),0,.6,.02);
- }else{
-  box(group,1.55,.8,.45,mat(0xed7635),0,.4,0);
-  box(group,1.65,.12,.5,materials.white,0,.6,.01);
- }
-
- group.position.set(lanePositions[laneIndex+1],0,-90);
- scene.add(group);
- obstacles.push({mesh:group,type,lane:laneIndex});
-}
-
-// ==========================
-// COINS
-// ==========================
-
-function spawnCoin(){
- const laneIndex=Math.floor(Math.random()*3)-1;
-
- const group=new THREE.Group();
- scene.add(group);
-
- const ring=new THREE.Mesh(
-  new THREE.TorusGeometry(.35,.12,12,24),
-  materials.gold
- );
- group.add(ring);
-
- const center=new THREE.Mesh(
-  new THREE.CylinderGeometry(.2,.2,.08,20),
-  mat(0xffe68a)
- );
- center.rotation.x=Math.PI/2;
- group.add(center);
-
- group.position.set(lanePositions[laneIndex+1],1.7,-90);
- pickups.push(group);
-}
-
-// ==========================
-// CONTROLS
-// ==========================
-
-function move(direction){
- if(!running)return;
- lane=Math.max(-1,Math.min(1,lane+direction));
- targetX=lane*2;
-}
-
-function jump(){
- if(!running||!grounded)return;
- verticalSpeed=11;
- grounded=false;
-}
-
-function slide(){
- if(!running||!grounded)return;
- slideTime=.75;
-}
-
-document.addEventListener("keydown",e=>{
- if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Space"].includes(e.code))
- e.preventDefault();
-
- if(e.code==="ArrowLeft"||e.code==="KeyA")move(-1);
- if(e.code==="ArrowRight"||e.code==="KeyD")move(1);
- if(e.code==="Space"||e.code==="ArrowUp"||e.code==="KeyW")jump();
- if(e.code==="ArrowDown"||e.code==="KeyS")slide();
+const keys={};
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();keys[k]=true;
+  if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();
+  if(e.repeat)return;
+  if(state==='start'&&(k===' '||k==='enter'))start();
+  else if(k===' '||k==='arrowup'||k==='w')jump();
+  else if(k==='p'||k==='escape')state==='paused'?show('play'):pause();
+  else if(k==='enter'&&state==='over')$('again').click();
+  if((k==='arrowdown'||k==='s')&&jy>0)vy=-600;
 });
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 
-document.getElementById("left").onclick=()=>move(-1);
-document.getElementById("right").onclick=()=>move(1);
-document.getElementById("jump").onclick=jump;
-document.getElementById("slide").onclick=slide;
-
-// Mobile swipes
-let touchStart=null;
-
-renderer.domElement.addEventListener("touchstart",e=>{
- touchStart={x:e.changedTouches[0].clientX,y:e.changedTouches[0].clientY};
-},{passive:true});
-
-renderer.domElement.addEventListener("touchend",e=>{
- if(!touchStart||!running)return;
-
- const dx=e.changedTouches[0].clientX-touchStart.x;
- const dy=e.changedTouches[0].clientY-touchStart.y;
-
- if(Math.abs(dx)>Math.abs(dy)){
-  move(dx>0?1:-1);
- }else if(dy>25){
-  slide();
- }else if(dy< -25){
-  jump();
- }else{
-  jump();
- }
- touchStart=null;
-},{passive:true});
-
-// ==========================
-// COLLISION
-// ==========================
-
-function checkObstacle(o){
- const closeZ=Math.abs(o.mesh.position.z-player.position.z)<1.15;
- const closeX=Math.abs(o.mesh.position.x-player.position.x)<.85;
-
- if(!closeZ||!closeX)return false;
-
- if(o.type==="crate"){
-  return player.position.y<.85;
- }
-
- return slideTime<=0;
-}
-
-// ==========================
-// GAME OVER
-// ==========================
-
-function gameOver(){
- running=false;
- best=Math.max(best,Math.floor(score));
- localStorage.setItem("obama3dBest",best);
-
- document.getElementById("best").textContent=best;
-
- document.querySelector(".panel").innerHTML=`
- <h1>GAME OVER!</h1>
- <h2>🏆 ${Math.floor(score)} POINTS</h2>
- <h3>🪙 ${coins} COINS</h3>
- <p>YOUR BEST: ${best}</p>
- <p>${score>500?"LEGENDARY RUN!":"History isn't over yet!"}</p>
- <button onclick="location.reload()">PLAY AGAIN</button>
- `;
-
- document.getElementById("menu").classList.remove("hidden");
-}
-
-// ==========================
-// START GAME
-// ==========================
-
-function startGame(){
- score=0;
- coins=0;
- speed=18;
- lane=0;
- targetX=0;
- verticalSpeed=0;
- grounded=true;
- slideTime=0;
- elapsed=0;
- obstacleTimer=0;
- coinTimer=0;
-
- player.position.set(0,0,5);
-
- obstacles.forEach(o=>scene.remove(o.mesh));
- pickups.forEach(c=>scene.remove(c));
-
- obstacles=[];
- pickups=[];
-
- document.getElementById("menu").classList.add("hidden");
- running=true;
-}
-
-document.getElementById("start").onclick=startGame;
-
-// ==========================
-// ANIMATION LOOP
-// ==========================
-
-const clock=new THREE.Clock();
-
-function animate(){
- requestAnimationFrame(animate);
-
- const dt=Math.min(clock.getDelta(),.04);
-
- if(running){
-  elapsed+=dt;
-  score+=dt*10;
-  speed=Math.min(34,18+score/120);
-
-  // Smooth lane changes
-  player.position.x+=(targetX-player.position.x)*Math.min(1,12*dt);
-
-  // Jump physics
-  if(!grounded){
-   verticalSpeed-=28*dt;
-   player.position.y+=verticalSpeed*dt;
-
-   if(player.position.y<=0){
-    player.position.y=0;
-    verticalSpeed=0;
-    grounded=true;
-   }
-  }
-
-  // Slide animation
-  slideTime=Math.max(0,slideTime-dt);
-  const sliding=slideTime>0;
-
-  torso.scale.y=sliding?.55:1;
-  torso.position.y=sliding?1.1:1.55;
-
-  // Running animation
-  if(grounded){
-   legs.forEach((leg,i)=>{
-    leg.rotation.x=sliding?0:Math.sin(elapsed*13+i*Math.PI)*.65;
-   });
-   arms.forEach((arm,i)=>{
-    arm.rotation.x=sliding?-.8:Math.sin(elapsed*13+i*Math.PI)*.55;
-   });
-  }
-
-  // Moving road
-  roadLines.forEach(line=>{
-   line.position.z+=speed*dt;
-   if(line.position.z>12)line.position.z-=152;
-  });
-
-  // Moving buildings
-  buildings.forEach(building=>{
-   building.position.z+=speed*dt*.75;
-   if(building.position.z>20){
-    building.position.z-=240;
-   }
-  });
-
-  // Spawn objects
-  obstacleTimer+=dt;
-  coinTimer+=dt;
-
-  if(obstacleTimer>Math.max(.7,1.35-score/1500)){
-   spawnObstacle();
-   obstacleTimer=0;
-  }
-
-  if(coinTimer>1){
-   spawnCoin();
-   coinTimer=0;
-  }
-
-  // Obstacles
-  for(let i=obstacles.length-1;i>=0;i--){
-   const o=obstacles[i];
-   o.mesh.position.z+=speed*dt;
-
-   if(checkObstacle(o)){
-    gameOver();
-    break;
-   }
-
-   if(o.mesh.position.z>13){
-    scene.remove(o.mesh);
-    obstacles.splice(i,1);
-   }
-  }
-
-  // Coins
-  for(let i=pickups.length-1;i>=0;i--){
-   const c=pickups[i];
-   c.position.z+=speed*dt;
-   c.rotation.y+=dt*4;
-
-   const dx=Math.abs(c.position.x-player.position.x);
-   const dz=Math.abs(c.position.z-player.position.z);
-
-   if(dx<.85&&dz<1.2&&Math.abs(c.position.y-player.position.y-1.7)<1.8){
-    coins++;
-    score+=20;
-    scene.remove(c);
-    pickups.splice(i,1);
-    continue;
-   }
-
-   if(c.position.z>13){
-    scene.remove(c);
-    pickups.splice(i,1);
-   }
-  }
-
-  // Camera follow
-  camera.position.x+=(player.position.x*.25-camera.position.x)*dt*3;
-  camera.lookAt(player.position.x*.2,1.3,-6);
-
-  document.getElementById("score").textContent=Math.floor(score);
-  document.getElementById("coins").textContent=coins;
-  document.getElementById("best").textContent=best;
- }
-
- renderer.render(scene,camera);
-}
-
-animate();
-
-// Resize
-window.addEventListener("resize",()=>{
- camera.aspect=innerWidth/innerHeight;
- camera.updateProjectionMatrix();
- renderer.setSize(innerWidth,innerHeight);
+let touch=null;
+cv.addEventListener('pointerdown',e=>{start();touch={x:e.clientX,y:e.clientY,p:px,used:false};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{
+  if(!touch||state!=='play')return;
+  const dx=e.clientX-touch.x,dy=e.clientY-touch.y;
+  target=Math.max(-1,Math.min(1,touch.p+dx/(cv.clientWidth*.3)));
+  if(!touch.used&&Math.abs(dy)>40&&Math.abs(dy)>Math.abs(dx)){touch.used=true;if(dy<0)jump();else if(jy>0)vy=-600}
 });
+cv.addEventListener('pointerup',()=>touch=null);
+cv.addEventListener('pointercancel',()=>touch=null);
+
+function spawn(){
+  while(nextZ<dist+55){
+    const lanes=[-.68,0,.68].sort(()=>Math.random()-.5),free=lanes.pop();
+    for(const x of lanes)if(Math.random()<.65)items.push({x,z:nextZ,type:Math.random()<.5?'butter':'syrup'});
+    if(Math.random()<.55)for(let i=0;i<5;i++)items.push({x:free,z:nextZ+i*1.1-2,type:'coin'});
+    nextZ+=Math.max(7,11-dist/200);
+  }
+}
+
+function update(dt){
+  clock+=dt;
+  const dir=(keys.arrowright||keys.d?1:0)-(keys.arrowleft||keys.a?1:0);
+  if(dir)target=Math.max(-1,Math.min(1,target+dir*2.3*dt));
+  px+=(target-px)*Math.min(1,dt*14);
+  dist+=(10+Math.min(12,dist/110))*dt;safe=Math.max(0,safe-dt);
+  if(jy>0||vy>0){jy+=vy*dt;vy-=1150*dt;if(jy<=0)jy=vy=0}
+  spawn();
+  for(const o of items){
+    const d=o.z-dist;
+    if(Math.abs(d)>.55||Math.abs(o.x-px)>.3||o.gone)continue;
+    if(o.type==='coin'){o.gone=true;coins++;runCoins++;beep(900+runCoins%5*80)}
+    else if(!safe&&!(o.type==='butter'&&jy>24)){die();break}
+  }
+  items=items.filter(o=>!o.gone&&o.z-dist>-5);
+}
+
+const hz=()=>H*.22;
+function proj(x,d){const s=8/(8+d);return{s,x:W/2+(x-px*.55)*150*s,y:hz()+(H*.57-hz())*s}}
+function box(x,y,w,h,r,col){g.fillStyle=col;g.beginPath();g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h);g.fill()}
+function disc(x,y,rx,ry,col){g.fillStyle=col;g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fill()}
+function quad(x1,x2,d1,d2,col){const a=proj(x1,d1),b=proj(x2,d1),c=proj(x2,d2),e=proj(x1,d2);g.fillStyle=col;g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.lineTo(c.x,c.y);g.lineTo(e.x,e.y);g.fill()}
+
+function thing(o,d){
+  const p=proj(o.x,d),s=p.s;g.save();g.translate(p.x,p.y);g.scale(s,s);
+  disc(0,0,30,8,'#0003');
+  if(o.type==='coin'){const w=Math.abs(Math.cos(clock*4+o.z))*14+3;disc(0,-24,w,17,'#b97800');disc(0,-24,w*.72,12,'#ffd21f')}
+  else if(o.type==='butter'){box(-36,-32,72,32,7,'#f0b81c');box(-36,-42,72,18,7,'#ffe66b');box(-22,-38,26,5,2,'#fff8')}
+  else{box(-29,-90,58,90,20,'#8b3f12');box(-29,-62,58,34,3,'#fff1d0');box(-14,-106,28,20,5,'#d92d35');box(-20,-84,8,18,4,'#fff5');g.fillStyle='#8b3f12';g.font='700 15px Fredoka,sans-serif';g.textAlign='center';g.fillText('SYRUP',0,-40)}
+  g.restore();
+}
+function hero(){
+  const p=proj(px,0),run=state==='play'?Math.sin(clock*16):0;
+  if(safe&&Math.floor(clock*10)%2)return;
+  disc(p.x,p.y,30-jy*.12,8,'#0004');
+  g.save();g.translate(p.x,p.y-jy-Math.abs(run)*4);
+  if(state==='over'){g.translate(0,-14);g.rotate(1.5)}
+  for(const i of [-1,1]){const lift=Math.max(0,run*i)*14;box(i*13-4,-30,8,28-lift,3,'#6b3b12');box(i*13-10,-8-lift,20,10,5,'#e8333c');box(i*33-4,-62+run*i*9,8,28,4,'#6b3b12')}
+  box(-30,-94,60,68,13,'#c9781f');box(-25,-89,50,58,9,'#efac45');
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++)box(-21+i*15,-84+j*17,12,13,3,'#c9781f');
+  box(-15,-104,30,13,3,'#ffe66b');
+  if(state==='start'){for(const i of [-11,11]){disc(i,-70,8,9,'#fff');disc(i+1,-69,4,5,'#222')}disc(0,-50,10,6,'#5b1f10')}
+  g.restore();
+}
+
+function draw(){
+  g.fillStyle='#2bc4b4';g.fillRect(0,0,W,H);
+  const off=dist%2;
+  for(let i=23;i>=-3;i--){
+    const d1=Math.max(-5,i*2-off),d2=Math.max(-5,d1===-5?(i+1)*2-off:d1+2),odd=(i+Math.floor(dist/2))&1;
+    for(let j=0;j<8;j++)quad(-1.2+j*.3,-.9+j*.3,d1,d2,(j+odd)%2?'#e8505b':'#fff0e4');
+    quad(-1.3,-1.2,d1,d2,'#7a3fd1');quad(1.2,1.3,d1,d2,'#7a3fd1');
+  }
+  const list=items.map(o=>({o,d:o.z-dist}));
+  for(let i=28;i>=-2;i--){const d=i*1.6-dist%1.6;for(const x of [-1.55,1.55])list.push({x,d,stack:true})}
+  list.push({d:0,me:true});list.sort((a,b)=>b.d-a.d);
+  for(const e of list){
+    if(e.d<-4.5||e.d>48)continue;
+    g.globalAlpha=Math.min(1,(48-e.d)/16);
+    if(e.me)hero();
+    else if(e.stack){const p=proj(e.x,e.d),s=p.s;for(let k=0;k<5;k++){disc(p.x,p.y-k*17*s,34*s,13*s,'#a85d18');disc(p.x,p.y-(k*17+6)*s,34*s,12*s,'#f2b352')}box(p.x-12*s,p.y-91*s,24*s,12*s,3*s,'#ffe66b')}
+    else thing(e.o,e.d);
+  }
+  g.globalAlpha=1;
+  $('coins').textContent='\u{1FA99} '+coins;$('best').textContent=best?'Best '+best:'';$('score').textContent=Math.floor(dist*8);
+}
+
+function loop(t){const dt=Math.min(.033,(t-last)/1000||0);last=t;if(state==='play')update(dt);else if(state==='start')clock+=dt;draw();requestAnimationFrame(loop)}
+resize();reset();requestAnimationFrame(loop);
 </script>
 </body>
 </html>
